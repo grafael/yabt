@@ -9,14 +9,14 @@ foundation models. Everything lives under `tabarena/`.
 
 ## Files (`tabarena/`)
 
-- **`yabt_model.py`** — YABT wrapped as an AutoGluon `AbstractModel`, plus the
+- **`yabt_model.py`**: YABT wrapped as an AutoGluon `AbstractModel`, plus the
   TabArena default config and the HPO search space. The default config is the
   winner of the proxy sweep below, each piece confirmed on the full bagged
   protocol.
-- **`run_tabarena.py`** — the benchmark runner. Results cache under
+- **`run_tabarena.py`**: the benchmark runner. Results cache under
   `experiments/` (re-runs resume; delete a task dir to force a re-fit),
   leaderboard + plots under `eval/`.
-- **`ab_smalldata.py`** — the band-restricted A/B loop, for the sub-2500-row
+- **`ab_smalldata.py`**: the band-restricted A/B loop, for the sub-2500-row
   datasets where YABT's leaderboard rank collapses (median 51/78 there against
   30/78 above it). One fold cannot resolve a candidate on 748 rows, so this
   fits every config on several outer CV splits per dataset and compares
@@ -34,12 +34,12 @@ foundation models. Everything lives under `tabarena/`.
 
   `ab_smalldata_results.json` / `ab_mid4_results.json` hold the measurements
   behind the retuned `small_data_caps` default.
-- **`ab_tabarena_proxy.py`** — fast config A/B loop: single (unbagged) fold-0
+- **`ab_tabarena_proxy.py`**: fast config A/B loop: single (unbagged) fold-0
   fits over all 51 datasets, ~2–3 min per config on a free GPU. Single-fit
-  deltas under ±5% are seed noise — confirm candidates with multi-seed means
+  deltas under ±5% are seed noise, so confirm candidates with multi-seed means
   or a full bagged run before shipping them.
-- **`ab_tabarena_proxy_results.json`** — proxy sweep measurements (17 configs).
-- **`ab_softmax_multiclass.py`** — the softmax-vs-OvR multiclass A/B.
+- **`ab_tabarena_proxy_results.json`**: proxy sweep measurements (17 configs).
+- **`ab_softmax_multiclass.py`**: the softmax-vs-OvR multiclass A/B.
 
 ## Setup
 
@@ -75,5 +75,6 @@ leaderboard CSV, Pareto fronts, and win-rate matrix (`--cpu` writes to
 
 `--cpu` records a task that blows AutoGluon's 1-hour per-model budget as a
 failure and continues, rather than aborting the sweep: on CPU, QSAR-TID-11
-(1025 features) does not finish, and the leaderboard is then computed over the
-remaining 50 datasets for every method.
+(1025 features) is borderline (3304 s of the 3600 s budget on 12 cores); if it
+times out, the leaderboard is computed over the remaining 50 datasets for
+every method.

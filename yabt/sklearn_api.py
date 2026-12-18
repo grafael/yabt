@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
 from scipy.special import expit
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 
@@ -23,6 +24,7 @@ _EXTRA_PARAMS = {
     "cat_count_features": False,
     "cat_combinations": 0,
     "cat_combinations_min_card": 8,
+    "cat_ordinal_max_card": 32,
     "calibrate_multiclass": False,
     "svd_features": 0,
     "svd_min_features": 32,
@@ -212,7 +214,9 @@ _PARAM_GROUPS: list[list[tuple[str, str, str]]] = [
          "compiler); False disables it."),
         ("c_grower_threads", "int, default=0",
          "OpenMP thread cap for the C grower; 0 picks a default (min(cores, 8),\n"
-         "or ``OMP_NUM_THREADS`` if set above 1)."),
+         "or ``OMP_NUM_THREADS`` if set above 1). The ``YABT_NUM_THREADS``\n"
+         "environment variable caps every C kernel, tree routing included, and\n"
+         "is honored at 1: set it when running several fits in parallel."),
         ("sparse_hist", "bool or str, default=\"auto\"",
          "Sparse histogram build for the Numba grower: store each feature's\n"
          "non-modal bins and fill the modal bin by subtraction, making a\n"
@@ -272,6 +276,15 @@ _PARAM_GROUPS: list[list[tuple[str, str, str]]] = [
          "feature combinations, strongest parent columns first) and append them\n"
          "as extra columns, so trees can split on conjunctions that neither\n"
          "parent captures alone. 0 disables."),
+        ("cat_ordinal_max_card", "int, default=32",
+         "Categorical columns with at most this many distinct training values\n"
+         "are passed to the trees as ordinal codes instead of being\n"
+         "target-encoded; only higher-cardinality columns get the target\n"
+         "encoding. The permutation encoding gives each training row its own\n"
+         "noisy value, which blurs the identity of low-cardinality categories.\n"
+         "Paired A/B over the 33 TabArena-Lite tasks with categoricals, three\n"
+         "splits each: 20 improve, mean -4.4% metric error (anneal -44%,\n"
+         "NATICUSdroid -24%, website_phishing -20%), worst +2.7%. 0 disables."),
         ("cat_combinations_min_card", "int, default=8",
          "Only categorical columns with at least this many distinct training\n"
          "values are eligible as pair parents: small-cat conjunctions are\n"
@@ -472,6 +485,20 @@ class _YABTBase(BaseEstimator):
             num_idx = [i for i in range(X.shape[1]) if i not in set(self._cat_idx)]
             out = np.empty(X.shape, dtype=np.float32)
             out[:, num_idx] = X[:, num_idx].astype(np.float32)
+        if fit:
+            # Low-cardinality categoricals stay ordinal codes instead of being
+            # target-encoded: the permutation encoding gives every training row
+            # its own noisy value, so categories with similar target means
+            # overlap and the trees can no longer tell them apart.
+            self._cat_ord = {}
+            for c in range(Xc.shape[1]):
+                vals = pd.unique(Xc[:, c])
+                vals = np.sort(vals[~pd.isna(vals)])
+                if len(vals) <= self.cat_ordinal_max_card:
+                    self._cat_ord[c] = dict(zip(vals.tolist(), range(len(vals))))
+        for c, mapping in getattr(self, "_cat_ord", {}).items():
+            # Missing or unseen levels become NaN, which the binner handles.
+            encs[0][:, c] = map_categories(Xc[:, c], mapping, np.nan)
         out[:, self._cat_idx] = encs[0]
         extra = [np.asarray(e, dtype=np.float32) for e in encs[1:]]
         if self.cat_count_features:

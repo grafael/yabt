@@ -113,3 +113,22 @@ def test_pickle_round_trip_regressor():
     r = YABTRegressor(**KW).fit(X, y)
     r2 = pickle.loads(pickle.dumps(r))
     assert np.array_equal(r.predict(X[:300]), r2.predict(X[:300]))
+
+
+def test_low_cardinality_categoricals_stay_ordinal():
+    """A 3-level categorical reaches the booster as exact codes (unseen level
+    -> NaN); a high-cardinality one is still target-encoded."""
+    import numpy as np
+    from yabt import YABTClassifier
+
+    rng = np.random.default_rng(0)
+    n = 600
+    X = np.column_stack([rng.choice([10.0, 20.0, 30.0], n),
+                         rng.integers(0, 100, n).astype(float),
+                         rng.normal(size=n)])
+    y = ((X[:, 0] == 20.0) ^ (X[:, 2] > 0)).astype(int)
+    clf = YABTClassifier(n_estimators=30).fit(X, y, categorical_features=[0, 1])
+    Xe = clf._encode(np.array([[20.0, 5.0, 0.0], [99.0, 5.0, 0.0]]), None, fit=False)
+    assert Xe[0, 0] == 1.0 and np.isnan(Xe[1, 0])
+    assert 0.0 < Xe[0, 1] < 1.0  # target-encoded mean, not a code
+    assert clf.score(X, y) > 0.9

@@ -288,16 +288,20 @@ def _auto_threads() -> int:
     in the thread sweep the per-feature histogram/split parallelism stopped
     scaling past ~8 (memory bandwidth + reduction overhead), and going wider
     oversubscribed SMT siblings and regressed. An explicit ``c_grower_threads``
-    or a deliberately raised ``OMP_NUM_THREADS`` (>1) overrides this.
+    ``YABT_NUM_THREADS``, or a deliberately raised ``OMP_NUM_THREADS`` (>1)
+    overrides this.
     """
-    env = os.environ.get("OMP_NUM_THREADS")
-    if env is not None:
+    # YABT_NUM_THREADS is honored at any value, including 1: it is the only way
+    # to pin the tree-routing kernel (which never sees c_grower_threads) when
+    # several fits share a machine. OMP_NUM_THREADS=1 is ignored on purpose --
+    # many environments export it globally.
+    for name, floor in (("YABT_NUM_THREADS", 1), ("OMP_NUM_THREADS", 2)):
         try:
-            v = int(env)
-            if v > 1:  # caller deliberately raised the cap -> honor it
-                return v
+            v = int(os.environ.get(name, ""))
         except ValueError:
-            pass
+            continue
+        if v >= floor:
+            return v
     cpu = os.cpu_count() or 1
     return max(1, min(cpu, 8))
 
